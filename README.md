@@ -30,7 +30,7 @@ Agent skill, reference documentation, static validator, and test suite for build
 
 - Python 3.11 (Chaquopy v16)
 - exteraGram `>=12.5.1` (`>=12.10.6` for recent UI/blur APIs, `>=13.1.1` for newer MainTabs/Material 3 hooks)
-- Plugin SDK `>=1.4.4.3`
+- Plugin SDK `1.4.6.5` (existing corpus plugins commonly target `>=1.4.3.3` through `1.4.6.5`)
 
 ## Usage
 

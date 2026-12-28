@@ -358,4 +358,23 @@ Available `HookFilter` helpers in `base_plugin`:
 ### Rules for hot hooks
 1. Check whether a higher-level SDK hook (`on_send_message_hook`, `add_intent_hook`, `MenuItemData`) or a targeted `hook_call_site` solves the task before hooking a hot method globally.
 2. Never run I/O, JSON serialization, regex compilation, or setting writes inside a hot Java hook. Cache compiled regexes and settings in memory and refresh them in `on_change` callbacks.
-3. Verify exact class names and method signatures from an existing plugin or Telegram source rather than guessing obfuscated or renamed symbols.
+3. Grep `references/classes.md` -> `references/classes/<Class>.md` (exteraGram `13.2.2` source indexes) for exact field, method, overload, and `Outer$Inner` names, and check `references/exteragram-sdk/java/com/exteragram/messenger/plugins/hooks/` for host hook behavior. Always null-check `get_method` / `get_field` because release APKs are R8-optimized.
+
+---
+
+## 8. Common mistakes observed in real plugins
+
+Scan of 589 real `.plugin`/`.elyx`/`.eaf` files (560 `.plugin`, 22 `.elyx`, 7 `.eaf`):
+
+| Issue | Observed count | Fix |
+| --- | --- | --- |
+| `MethodHook` callbacks missing `try/except` | 366 warnings | Wrap `before_hooked_method`, `after_hooked_method`, `replace_hooked_method` in `try/except Exception` |
+| Event hook missing `try/except` | 98 warnings | Wrap body and return `HookResult()` in `except` |
+| Missing `on_plugin_unload` cleanup | 98 warnings | Release raw hooks, threads, timers, `SimpleSettingFactory`, `@java_subclass` |
+| `async def` in synchronous plugin | 80 warnings | Use `client_utils.run_on_queue(..., PLUGINS_QUEUE)` or a daemon thread |
+| Event hook returning `None` or falling through | 33 warnings | Return `HookResult()` explicitly on every exit path |
+| `jint`/`jlong` passed to `Method.invoke` | 25 warnings | Pass boxed `java.lang.Integer`/`Long` or plain Python `int` |
+| Unsigned ARGB literal `> 0x7FFFFFFF` | 18 warnings | Convert via `val - 0x100000000` or `Color.parseColor(...)` |
+| Blocking `requests.*` directly inside hook | 5 warnings | Dispatch via `run_on_queue(..., PLUGINS_QUEUE)` |
+| Event hook defined without `add_hook` / `add_on_send_message_hook` | 4 errors | Register explicitly in `on_plugin_load` |
+| `android_utils.R.drawable` misuse | 1 warning | Import `org.telegram.messenger.R` for resources; alias `android_utils.R as Runnable` |

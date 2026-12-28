@@ -449,6 +449,11 @@ def validate_source(
                     targets.append((t.id, node.value))
         elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
             if node.target.id in ALL_STATIC_METADATA and node.value is not None:
+                add_finding(
+                    "WARN",
+                    node.lineno,
+                    f"Metadata '{node.target.id}' uses a type annotation (AnnAssign); metadata_parser.py only parses plain unannotated assignments.",
+                )
                 targets.append((node.target.id, node.value))
 
         for name, val_node in targets:

@@ -1,14 +1,14 @@
 # Telegram class indexes
 
-Fields, methods, constructors and nested types of the classes plugins hook most, generated from exteraGram 13.2.2 (`b4d852f`, [exteraSquad/exteraGram](https://github.com/exteraSquad/exteraGram/tree/b4d852f48f2734a0bee1a74a0939be621612262a)) with `scripts/java_index.py`.
+Fields, methods, constructors and nested types of the classes plugins hook most, generated from exteraGram 13.2.2 (`b4d852f`, [exteraSquad/exteraGram](https://github.com/exteraSquad/exteraGram/tree/b4d852f48f2734a0bee1a74a0939be621612262a)).
 
 How to use them:
 
 * Search, don't read: open the class file and look for the member you need (`setTitle`, `didSetNewTheme`, `TL_messages_setTyping`). The files are large.
 * Nested classes appear as `Outer$Inner`; use that form in `get_method` / `find_class` (`org.telegram.tgnet.TLRPC$User`).
 * Parameter types are simple names. `get_method` needs fully qualified ones: `CharSequence` -> `java.lang.CharSequence`, `MessageObject` -> `org.telegram.messenger.MessageObject`, primitives stay `int`, `boolean`.
-* Names come from source. The release APK is R8-optimised, so a member can be missing or inlined: check that `get_method` / `get_field` is not `None` and fall back (`pitfalls.md`).
-* For another app version, or a class not listed here, run `python scripts/java_index.py <File.java> -o <dir>` on the source file or on a jadx export of the APK.
+* Names come from source. The release APK is R8-optimised, so a member can be missing or inlined: check that `get_method` / `get_field` is not `None` and fall back (see [`xposed-and-java.md`](xposed-and-java.md)).
+* For exteraGram's own plugin host and Python SDK source (not listed below), search [`exteragram-sdk/`](exteragram-sdk/) (`pysdk/` and `java/com/exteragram/messenger/plugins/`).
 
 ## Screens (fragments)
 

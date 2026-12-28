@@ -330,6 +330,24 @@ class DemoPlugin(BasePlugin):
         self.assertTrue(any("Runtime.getRuntime().exec" in m for m in audits))
         self.assertTrue(any("ProcessBuilder" in m for m in audits))
 
+    def test_annotated_metadata_assignment_warns(self):
+        src = '''
+from base_plugin import BasePlugin
+
+__id__: str = "annotated_plugin"
+__name__ = "Annotated"
+__description__ = "Test"
+__author__ = "@tester"
+__version__ = "1.0.0"
+
+class DemoPlugin(BasePlugin):
+    pass
+'''
+        findings, _ = _validate_source(src)
+        warns = [f for f in findings if f.severity == "WARN" and "AnnAssign" in f.message]
+        self.assertEqual(len(warns), 1)
+        self.assertIn("__id__", warns[0].message)
+
 
 if __name__ == "__main__":
     unittest.main()

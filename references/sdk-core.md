@@ -24,6 +24,11 @@ The single-file `.plugin` loader parses these top-level literals via AST before 
 
 Common `__category__` tags in working plugins are `"tools"`, `"chats"`, `"appearance"`, `"privacy"`, `"fun"`, `"media"`, and `"integrations"`.
 
+Parser rules verified from `references/exteragram-sdk/pysdk/extera_utils/metadata_parser.py`:
+- Only plain unannotated top-level `ast.Assign` statements (`__id__ = "foo"`) are parsed. Annotated assignments (`__id__: str = "foo"`) are ignored by the loader.
+- Values must be `ast.Constant` (or `ast.List` of `ast.Constant`, which the parser joins with `","`). Dicts, tuples, and expressions are skipped.
+- `__min_version__` is automatically converted to `app_version = ">=" + str(val)` when `__app_version__` is not set.
+
 Chaquopy's pip installer only installs pure-Python wheels (`-none-any.whl`) reliably on Android. Packages that require native binary wheels (such as `aiohttp`, `numpy`, `pillow`, `cryptography`, or `lxml`) fail to install. Use pure-Python alternatives such as `requests` or `websocket-client`.
 
 ---
@@ -54,6 +59,8 @@ from base_plugin import (
 - `self.get_setting(key, default)` and `self.set_setting(key, value, reload_settings=False)`. Read and persist plugin settings.
 - `self.import_settings(data_dict, reload_settings=True)`. Bulk-update multiple setting keys at once.
 - `self.stop_event` and `self.register_cleanup(fn)` (SDK `1.4.6.5`). `stop_event` is a `threading.Event` set when the plugin unloads so background loops can exit promptly. `register_cleanup(fn)` registers a zero-argument teardown callback executed during unload. Guard access with `getattr(self, "stop_event", None)` when editing plugins that target older SDKs.
+- **Host auto-cleanup vs manual teardown.** Verified in `references/exteragram-sdk/java/com/exteragram/messenger/plugins/PluginsController.kt`: `cleanupPlugin(pluginId)` automatically calls `removeHooksByPluginId` (`XposedHookRecord.cleanup()` / `PartialHookRecord.cleanup()` with `AtomicBoolean` guards), invalidates settings, and removes menu items registered through `BasePlugin`. `BasePlugin._cleanup` also removes `add_intent_hook`, file hooks, and resets the plugin logger. You still **must** manually clean up in `on_plugin_unload` any raw `XposedBridge.hookMethod` hooks, background threads/timers/sockets, `SimpleSettingFactory.release()`, `@java_subclass` `jrelease()`, and custom observers. Explicit `unhook_method` / `unhook_partial` calls remain safe and idempotent.
+- **Source lookup.** When verifying exact SDK signatures or host behavior, grep `references/exteragram-sdk/pysdk/` (`base_plugin.py`, `client_utils.py`, `hook_utils.py`, `intents.py`) or `references/exteragram-sdk/java/com/exteragram/messenger/plugins/`.
 
 ### Explicit event hook registration
 Defining a hook method on your `BasePlugin` subclass does nothing unless registered during load:

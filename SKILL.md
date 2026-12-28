@@ -1,6 +1,6 @@
 ---
 name: plugins
-description: Build, inspect, audit, modify, and debug exteraGram Python plugins (.plugin and .elyx). Covers BasePlugin lifecycles, event hooks, IntentsManager, UserConfig, menu items, native settings UI, Chaquopy/Java/Xposed and partial hooking, managed Java subclasses, security auditing, and Elyx validation and packaging.
+description: Use when building, inspecting, auditing, modifying, debugging, or packaging exteraGram Python plugins (.plugin or .elyx), or when hitting Chaquopy, Xposed, partial hook, BasePlugin, IntentsManager, or Telegram Java class errors.
 ---
 
 # exteraGram plugin engineering
@@ -35,7 +35,8 @@ python3 scripts/validate_plugin.py <path/to/plugin.plugin|plugin.elyx|elyx_dir>
 - **Preserve author attribution.** Keep the original `__author__` intact and append edits cleanly when needed.
 - **Bump `__version__`** monotonically when delivering functional changes or fixes unless the user asks to keep the current version.
 
-### 3. Make surgical edits and verify
+### 3. Verify symbols, make surgical edits, and re-validate
+- **Verify before hooking or calling.** Before touching Telegram/Android Java classes, grep `references/classes/<Class>.md` (indexed in `references/classes.md`, exteraGram `13.2.2`) for exact members and nested `Outer$Inner` names, and null-check `get_method` / `get_field` against R8 optimization. For SDK or host behavior, grep `references/exteragram-sdk/pysdk/` or `references/exteragram-sdk/java/com/exteragram/messenger/plugins/`.
 - Keep a single-file `.plugin` as a single self-contained file unless the user asks to convert it to `.elyx`.
 - Change only what the request needs and leave unrelated working hooks untouched.
 - Re-run `validate_plugin.py` on the modified `.plugin`, `.elyx`, or unpacked Elyx directory.
@@ -49,9 +50,10 @@ python3 scripts/validate_plugin.py <path/to/plugin.plugin|plugin.elyx|elyx_dir>
 ## Workflow B: Building a new plugin
 
 1. **Choose the lightest hook layer.** Prefer `BasePlugin` event hooks (`on_send_message_hook`, `pre_request_hook`, `on_update_hook`), `add_intent_hook`, and `MenuItemData` over Xposed Java hooks whenever the SDK supports the task.
-2. **Declare static metadata.** For single-file `.plugin` files, put `__id__`, `__name__`, `__description__`, `__author__`, `__version__`, and optional `__min_version__`, `__app_version__`, `__sdk_version__`, `__icon__`, `__category__`, and `__requirements__` as plain top-level literals. For multi-file `.elyx` plugins, declare `refmap.yml` and `metainfo.yml`.
-3. **Wire clean lifecycle and settings.** Register hooks, intent handlers, and menu items in `on_plugin_load(self)`, undo acquired resources in `on_plugin_unload(self)`, and expose user options in `create_settings(self)`.
-4. **Validate before delivering.** Run `python3 scripts/validate_plugin.py <target>` and resolve `ERROR` findings while reviewing every `WARN` and `AUDIT` line.
+2. **Verify target APIs first.** Look up Telegram/Android classes in `references/classes.md` -> `references/classes/<Class>.md` and verify exact SDK contracts in `references/exteragram-sdk/pysdk/` (or `java/com/exteragram/messenger/plugins/`) before writing hook code.
+3. **Declare static metadata.** For single-file `.plugin` files, put `__id__`, `__name__`, `__description__`, `__author__`, `__version__`, and optional `__min_version__`, `__app_version__`, `__sdk_version__`, `__icon__`, `__category__`, and `__requirements__` as plain unannotated top-level assignments (not `x: str = ...`). For multi-file `.elyx` plugins, declare `refmap.yml` and `metainfo.yml`.
+4. **Wire clean lifecycle and settings.** Register hooks, intent handlers, and menu items in `on_plugin_load(self)`, undo acquired resources in `on_plugin_unload(self)`, and expose user options in `create_settings(self)`.
+5. **Validate before delivering.** Run `python3 scripts/validate_plugin.py <target>` and resolve `ERROR` findings while reviewing every `WARN` and `AUDIT` line.
 
 ---
 
@@ -80,7 +82,7 @@ exteraGram plugins execute inside the user's personal Telegram account with acce
 
 Load the matching file in `references/` before writing non-trivial code in that domain:
 
-1. **Static AST metadata for `.plugin` files.** Keep `__id__`, `__name__`, `__description__`, `__author__`, `__version__`, `__icon__`, `__category__`, `__min_version__`, `__app_version__`, `__sdk_version__`, and `__requirements__` as plain top-level literals. The loader parses them via AST without executing module code.
+1. **Static AST metadata for `.plugin` files.** Keep `__id__`, `__name__`, `__description__`, `__author__`, `__version__`, `__icon__`, `__category__`, `__min_version__`, `__app_version__`, `__sdk_version__`, and `__requirements__` as plain top-level `ast.Assign` literals (unannotated; `metadata_parser.py` ignores `AnnAssign` like `__id__: str = ...`).
 2. **Explicit hook registration.** Defining `on_send_message_hook` or any TL event hook does nothing until registered via `self.add_on_send_message_hook()` or `self.add_hook(...)` in `on_plugin_load(self)`.
 3. **Guaranteed `HookResult` returns and null-safe params.** Every exit path of an event hook must return a `HookResult` explicitly, never `None` or implicit fallthrough. Guard `getattr(params, "message", None)` and optional TL fields before reading or mutating. On `MessageObject`, read `message.messageOwner.message` before `message.messageText` because media messages store placeholders like `"Photo"` in `messageText`. Return one of:
    - Unchanged: `return HookResult()`
