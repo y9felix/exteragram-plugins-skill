@@ -48,8 +48,9 @@ try:
 except ImportError:  # pragma: no cover - installed in workspace; kept as guard
     yaml = None
 
-REQUIRED_METADATA = ("__id__", "__name__", "__version__")
-RECOMMENDED_METADATA = ("__description__", "__author__")
+REQUIRED_METADATA = ("__id__", "__name__")
+RECOMMENDED_METADATA = ("__version__", "__description__", "__author__")
+PLUGIN_ID_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9_-]{1,31}$")
 ALL_STATIC_METADATA = {
     "__id__",
     "__name__",
@@ -466,6 +467,12 @@ def validate_source(
             else:
                 val = ast.literal_eval(val_node)
                 metadata[name] = val
+                if name == "__id__" and (not isinstance(val, str) or not PLUGIN_ID_RE.match(val)):
+                    add_finding(
+                        "ERROR",
+                        node.lineno,
+                        f"Metadata '__id__' value {val!r} must match ^[a-zA-Z][a-zA-Z0-9_-]{{1,31}}$ (PythonPluginsEngine).",
+                    )
                 if name == "__requirements__":
                     for req in iter_requirement_specs(val):
                         pkg = normalize_pkg_name(req)
@@ -1227,6 +1234,7 @@ def validate_elyx_archive(archive_path: Path) -> Tuple[List[Finding], Dict[str, 
 
 
 def validate_target(path: Path) -> Tuple[List[Finding], Dict[str, object]]:
+    path = Path(path)
     if not path.exists():
         return [Finding("ERROR", 0, f"Path does not exist: {path}")], {}
     if path.is_dir():

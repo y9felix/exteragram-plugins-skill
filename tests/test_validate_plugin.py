@@ -348,6 +348,39 @@ class DemoPlugin(BasePlugin):
         self.assertEqual(len(warns), 1)
         self.assertIn("__id__", warns[0].message)
 
+    def test_missing_version_warns_not_errors(self):
+        src = '''
+from base_plugin import BasePlugin
+
+__id__ = "no_version_plugin"
+__name__ = "No Version"
+__description__ = "Test"
+__author__ = "@tester"
+
+class DemoPlugin(BasePlugin):
+    pass
+'''
+        findings, _ = _validate_source(src)
+        errors = [f for f in findings if f.severity == "ERROR" and "__version__" in f.message]
+        warns = [f for f in findings if f.severity == "WARN" and "__version__" in f.message]
+        self.assertEqual(errors, [])
+        self.assertEqual(len(warns), 1)
+
+    def test_invalid_plugin_id_format_errors(self):
+        src = '''
+from base_plugin import BasePlugin
+
+__id__ = "1bad id!"
+__name__ = "Bad ID"
+
+class DemoPlugin(BasePlugin):
+    pass
+'''
+        findings, _ = _validate_source(src)
+        errors = [f for f in findings if f.severity == "ERROR" and "__id__" in f.message]
+        self.assertEqual(len(errors), 1)
+        self.assertIn("PythonPluginsEngine", errors[0].message)
+
 
 if __name__ == "__main__":
     unittest.main()

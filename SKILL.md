@@ -71,7 +71,7 @@ exteraGram plugins execute inside the user's personal Telegram account with acce
 4. **Fail-open hook stability.** Wrap event hooks (`on_send_message_hook`, `pre_request_hook`, and siblings), partial hooks, and Xposed `MethodHook` callbacks in `try/except Exception as e:` blocks that log via `android_utils.log(...)` or `self.log(...)` and return safely (`HookResult()`, `chain.proceed()`, or original behavior). A plugin error must never block sending messages or push exteraGram into safe mode.
 5. **Clean unload and resource hygiene.** Pair every resource acquired in `on_plugin_load` with cleanup in `on_plugin_unload`:
    - Unhook Xposed hooks (`self.unhook_method(...)` or `self.unhook_all_methods()`) and partial hooks (`self.unhook_partial(...)`).
-   - Remove added menu items (`self.remove_menu_item(...)`) and intent hooks (`self.remove_intent_hook(...)`, though `BasePlugin._cleanup` also unhandles registered intent hooks on unload).
+   - Remove added menu items (`self.remove_menu_item(...)`) and intent hooks (`self.remove_intent_hook(...)`, though `BasePlugin._cleanup` also calls `unhandle()` on registered intent hooks on unload).
    - Cancel timers, check `self.stop_event`, stop background threads, and close connections.
    - Release custom `SimpleSettingFactory` and `@java_subclass` instances (`release()` / `jrelease()`).
 6. **Ethical boundaries.** Refuse requests for stealth spying or keylogging, session or token theft, account takeover, harassment or spam automation, or disguised malicious behavior.

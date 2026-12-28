@@ -10,9 +10,9 @@ The single-file `.plugin` loader parses these top-level literals via AST before 
 
 | Constant | Required | Type or format | Example |
 | --- | --- | --- | --- |
-| `__id__` | Yes | `str` (stable unique slug) | `"service_cleaner"` |
+| `__id__` | Yes | `str` (`^[a-zA-Z][a-zA-Z0-9_-]{1,31}$`) | `"service_cleaner"` |
 | `__name__` | Yes | `str` | `"Service Cleaner"` |
-| `__version__` | Yes | `str` | `"1.0.0"` |
+| `__version__` | Recommended | `str` (defaults to `"1.0"` if omitted) | `"1.0.0"` |
 | `__description__` | Recommended | `str` (supports basic markdown) | `"Removes service messages."` |
 | `__author__` | Recommended | `str` | `"@author"` |
 | `__min_version__` | Optional | `str` (minimum exteraGram version) | `"12.5.1"` |
@@ -105,7 +105,7 @@ def on_send_message_hook(self, account: int, params: Any) -> HookResult:
 
 `IntentsManager` (module `intents`, requires exteraGram build `>=66999` / version `12.6.4`) intercepts Android and `tg://` / `https://` intents routed through `com.exteragram.messenger.utils.IntentsController.handleIntent(Intent)`. Filters evaluate in generated Java bytecode before entering Python.
 
-Prefer `self.add_intent_hook(...)` over calling `IntentsManager.new_global_before_handler(...)` directly because `BasePlugin._cleanup` automatically unhandles hooks registered through `self.add_intent_hook` when the plugin unloads.
+Prefer `self.add_intent_hook(...)` over calling `IntentsManager.new_global_before_handler(...)` directly because `BasePlugin._cleanup` automatically calls `unhandle()` on hooks registered through `self.add_intent_hook` when the plugin unloads.
 
 ### `HandlerInfo` fields
 `IntentsManager.HandlerInfo` accepts:
