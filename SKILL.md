@@ -21,7 +21,7 @@ Most tasks build on or fix an existing `.plugin` file, `.elyx` archive, or unpac
 ### 1. Inspect and audit first
 Run the validator on the existing target before editing:
 ```bash
-python3 skills/plugins/scripts/validate_plugin.py <path/to/plugin.plugin|plugin.elyx|elyx_dir>
+python3 scripts/validate_plugin.py <path/to/plugin.plugin|plugin.elyx|elyx_dir>
 ```
 `ERROR`, `WARN`, and `AUDIT` lines are diagnostic signals to locate real bugs and security risks. Read the full source and summarize:
 - **Metadata.** `__id__`, `__name__`, `__version__`, `__author__`, `__min_version__` or `__app_version__`, `__sdk_version__`, and `__requirements__` (or `metainfo.yml` / `refmap.yml` for `.elyx`).
@@ -41,7 +41,7 @@ python3 skills/plugins/scripts/validate_plugin.py <path/to/plugin.plugin|plugin.
 - Re-run `validate_plugin.py` on the modified `.plugin`, `.elyx`, or unpacked Elyx directory.
 - When packaging an unpacked Elyx project into `.elyx`, run:
   ```bash
-  python3 skills/plugins/scripts/package_elyx.py <path/to/elyx_dir> -o <output.elyx>
+  python3 scripts/package_elyx.py <path/to/elyx_dir> -o <output.elyx>
   ```
 
 ---
@@ -51,7 +51,7 @@ python3 skills/plugins/scripts/validate_plugin.py <path/to/plugin.plugin|plugin.
 1. **Choose the lightest hook layer.** Prefer `BasePlugin` event hooks (`on_send_message_hook`, `pre_request_hook`, `on_update_hook`), `add_intent_hook`, and `MenuItemData` over Xposed Java hooks whenever the SDK supports the task.
 2. **Declare static metadata.** For single-file `.plugin` files, put `__id__`, `__name__`, `__description__`, `__author__`, `__version__`, and optional `__min_version__`, `__app_version__`, `__sdk_version__`, `__icon__`, `__category__`, and `__requirements__` as plain top-level literals. For multi-file `.elyx` plugins, declare `refmap.yml` and `metainfo.yml`.
 3. **Wire clean lifecycle and settings.** Register hooks, intent handlers, and menu items in `on_plugin_load(self)`, undo acquired resources in `on_plugin_unload(self)`, and expose user options in `create_settings(self)`.
-4. **Validate before delivering.** Run `python3 skills/plugins/scripts/validate_plugin.py <target>` and resolve `ERROR` findings while reviewing every `WARN` and `AUDIT` line.
+4. **Validate before delivering.** Run `python3 scripts/validate_plugin.py <target>` and resolve `ERROR` findings while reviewing every `WARN` and `AUDIT` line.
 
 ---
 
@@ -169,6 +169,7 @@ Read the matching reference file only when the task enters that domain:
 | `references/sdk-core.md` | Working with metadata, `BasePlugin` hooks, `IntentsManager`, `UserConfig` and `AccountClient`, `HookResult` and `HookStrategy`, menu items, `client_utils`, `TLRPC`, `android_utils`, or `file_utils` |
 | `references/ui-settings-dialogs.md` | Building or editing settings screens, `SimpleSettingFactory`, `BulletinHelper` toasts, `AlertDialogBuilder` dialogs, localization, or custom `UItem` controls |
 | `references/xposed-and-java.md` | Hooking Telegram or Android Java classes via `hook_utils`, `MethodHook`, `BaseHook`, `hook_call_site` partial hooks, `@hook_filters`, `@java_subclass` (`jMVELoverride`, `jgetmethod`), or Chaquopy interop |
-| `../../reference/classes.md` and `../../reference/classes/<Class>.md` | Checking exact fields, methods, and overloads of Telegram/Android classes (`ChatActivity`, `MessageObject`, `TLRPC`, `Theme`, etc.) before writing Xposed hooks; grep/search specific symbols rather than reading whole large files |
+| `references/classes.md` and `references/classes/<Class>.md` | Checking exact fields, methods, and overloads of Telegram/Android classes (`ChatActivity`, `MessageObject`, `TLRPC`, `Theme`, etc.) before writing Xposed hooks; grep/search specific symbols rather than reading whole large files |
+| `references/exteragram-sdk/` | Upstream exteraGram Python SDK (`pysdk/`) and Android plugin host (`java/com/exteragram/messenger/plugins/`) for exact implementation lookups |
 | `references/security-and-audit.md` | Auditing an existing `.plugin` or `.elyx`, adding external network calls, or handling Telegram API rate limits |
 | `references/elyx-and-devserver.md` | Working with multi-file `.elyx` or `.eaf` archives (`refmap.yml`, `metainfo.yml`, `package_elyx.py`), ADB DevServer live reload, or `extera-plugins.json` publishing |

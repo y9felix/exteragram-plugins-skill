@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-VALIDATOR_PATH = Path(__file__).resolve().parent.parent / "skills" / "plugins" / "scripts" / "validate_plugin.py"
+VALIDATOR_PATH = Path(__file__).resolve().parent.parent / "scripts" / "validate_plugin.py"
 spec = importlib.util.spec_from_file_location("validate_plugin", VALIDATOR_PATH)
 validate_plugin = importlib.util.module_from_spec(spec)
 sys.modules["validate_plugin"] = validate_plugin

@@ -6,19 +6,21 @@ Agent skill, reference documentation, static validator, and test suite for build
 
 ```text
 .
-├── reference/exteragram-sdk/
-│   ├── java/com/exteragram/messenger/plugins/
-│   └── pysdk/
-├── skills/plugins/
-│   ├── SKILL.md
-│   ├── references/
-│   │   ├── elyx-and-devserver.md
-│   │   ├── sdk-core.md
-│   │   ├── security-and-audit.md
-│   │   ├── ui-settings-dialogs.md
-│   │   └── xposed-and-java.md
-│   └── scripts/
-│       └── validate_plugin.py
+├── SKILL.md
+├── references/
+│   ├── classes/
+│   ├── classes.md
+│   ├── elyx-and-devserver.md
+│   ├── exteragram-sdk/
+│   │   ├── java/com/exteragram/messenger/plugins/
+│   │   └── pysdk/
+│   ├── sdk-core.md
+│   ├── security-and-audit.md
+│   ├── ui-settings-dialogs.md
+│   └── xposed-and-java.md
+├── scripts/
+│   ├── package_elyx.py
+│   └── validate_plugin.py
 └── tests/
     ├── test_selection_fix.py
     └── test_validate_plugin.py
@@ -35,7 +37,7 @@ Agent skill, reference documentation, static validator, and test suite for build
 ### Validate a `.plugin` file
 
 ```bash
-python3 skills/plugins/scripts/validate_plugin.py path/to/file.plugin
+python3 scripts/validate_plugin.py path/to/file.plugin
 ```
 
 Exit code `0` means no `ERROR` findings (`WARN` and `AUDIT` items are printed for review).
@@ -50,15 +52,16 @@ python3 -m unittest discover -s tests -v
 
 ## References
 
-- `skills/plugins/references/sdk-core.md`: `BasePlugin` lifecycle, event hooks, menu items, queues, and TL requests.
-- `skills/plugins/references/ui-settings-dialogs.md`: Native settings controls, `AlertDialogBuilder`, `BottomSheet`, and `BulletinHelper`.
-- `skills/plugins/references/xposed-and-java.md`: `hook_method`, `hook_all_methods`, `@hook_filters`, `find_class`, `dynamic_proxy`, and Chaquopy boxing rules.
-- `skills/plugins/references/security-and-audit.md`: Privacy, anti-ban/FloodWait, fail-open hooks, and malicious pattern checks.
-- `skills/plugins/references/elyx-and-devserver.md`: Multi-file `.elyx` packaging and DevServer workflows.
-- `reference/exteragram-sdk/`: Upstream exteraGram Python SDK (`pysdk/`) and Android plugin host (`java/com/exteragram/messenger/plugins/`) from [exteraSquad/exteraGram](https://github.com/exteraSquad/exteraGram) for on-demand grep lookups.
+- `references/sdk-core.md`: `BasePlugin` lifecycle, event hooks, menu items, queues, and TL requests.
+- `references/ui-settings-dialogs.md`: Native settings controls, `AlertDialogBuilder`, `BottomSheet`, and `BulletinHelper`.
+- `references/xposed-and-java.md`: `hook_method`, `hook_all_methods`, `@hook_filters`, `find_class`, `dynamic_proxy`, and Chaquopy boxing rules.
+- `references/security-and-audit.md`: Privacy, anti-ban/FloodWait, fail-open hooks, and malicious pattern checks.
+- `references/elyx-and-devserver.md`: Multi-file `.elyx` packaging and DevServer workflows.
+- `references/classes.md` and `references/classes/`: Field/method references for Telegram and Android classes.
+- `references/exteragram-sdk/`: Upstream exteraGram Python SDK (`pysdk/`) and Android plugin host (`java/com/exteragram/messenger/plugins/`) from [exteraSquad/exteraGram](https://github.com/exteraSquad/exteraGram) for on-demand grep lookups.
 
 ## License
 
 [GNU General Public License v3.0](LICENSE).
 
-`reference/exteragram-sdk/` contains verbatim upstream source code from [exteraSquad/exteraGram](https://github.com/exteraSquad/exteraGram), redistributed under GPL-3.0 with original notices preserved.
+`references/exteragram-sdk/` contains verbatim upstream source code from [exteraSquad/exteraGram](https://github.com/exteraSquad/exteraGram), redistributed under GPL-3.0 with original notices preserved.

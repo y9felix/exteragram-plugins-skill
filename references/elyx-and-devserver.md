@@ -29,13 +29,13 @@ Use Elyx when a plugin needs multiple Python modules, bundled assets (images, SV
 ### Validating and packaging with workspace scripts
 Validate an `.elyx` archive, `.eaf` archive, or unpacked Elyx folder with the unified validator:
 ```bash
-python3 skills/plugins/scripts/validate_plugin.py <path/to/plugin.elyx|elyx_dir>
+python3 scripts/validate_plugin.py <path/to/plugin.elyx|elyx_dir>
 ```
 The validator checks `refmap` and `metainfo` schemas, `id` and `requires` formats, explicit `assets/` and `wheels/` ZIP directory entries, locale file syntax, bundled wheel safety (`-none-any.whl` and path traversal), opaque binaries (`.pyc` without source, `.dex`, `.so`, encrypted entries), `.elyxbuilder/config.yml` obfuscation flags, and runs the full Python AST checks across every `.py` file.
 
 Package an unpacked Elyx directory into a valid `.elyx` archive:
 ```bash
-python3 skills/plugins/scripts/package_elyx.py <path/to/elyx_dir> -o <output.elyx>
+python3 scripts/package_elyx.py <path/to/elyx_dir> -o <output.elyx>
 ```
 `package_elyx.py` validates the source directory first, excludes junk directories (`__pycache__`, `.git`, `.pytest_cache`, `.venv`), writes explicit ZIP directory entries for all directories including `assets/` and `wheels/`, and re-validates the resulting archive before exiting. Use `--force` only when intentionally packaging a directory that still has `ERROR` findings during debugging.
 

@@ -24,7 +24,7 @@ Many legitimate plugins (TTS voiceover, AI assistants, translation, quote render
 - User API keys come from plugin settings (`Input` / `EditText`), not hardcoded personal keys.
 
 ### Auditing `.elyx` archives
-`.elyx` archives are ZIP files that often contain non-text artifacts. Run `python3 skills/plugins/scripts/validate_plugin.py <archive.elyx|elyx_dir>` and inspect the manifest and file list before trusting or modifying one:
+`.elyx` archives are ZIP files that often contain non-text artifacts. Run `python3 scripts/validate_plugin.py <archive.elyx|elyx_dir>` and inspect the manifest and file list before trusting or modifying one:
 - Check `refmap.yml`, `refmap.yaml`, or `refmap.json` and `metainfo.yml`, `metainfo.yaml`, or `metainfo.json` for entry points, `requires` download URLs, and metadata.
 - Check `.elyxbuilder/config.yml` for `obfuscationConfig` (`encodeStrings`, `renameLocals`, `removeLogs`).
 - Flag compiled `.pyc` modules when no matching `.py` source is included, bundled `.dex` or `.dex.gz` bytecode (often loaded via `InMemoryDexClassLoader` or `DelegateLastClassLoader`), native `.so` libraries, encrypted ZIP entries, and non-pure-Python wheels or path traversal inside `wheels/`. Tell the user explicitly which files are opaque before proceeding.
