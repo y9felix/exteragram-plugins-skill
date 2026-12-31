@@ -29,8 +29,8 @@ Agent skill, reference documentation, static validator, and test suite for build
 ## Runtime Baseline
 
 - Python 3.11 (Chaquopy v16)
-- exteraGram `>=12.5.1` (`>=12.10.6` for recent UI/blur APIs, `>=13.1.1` for newer MainTabs/Material 3 hooks)
-- Plugin SDK `1.4.6.5` (existing corpus plugins commonly target `>=1.4.3.3` through `1.4.6.5`)
+- exteraGram `>=12.5.1` (`>=12.10.6` for recent UI/blur APIs, `>=13.1.1` for newer MainTabs/Material 3 hooks, `>=13.5.0` for `org.telegram.tlgen`, custom emoji `__icon__`, `Selector(dialog=True)`, `DispatchQueue2`, and Debug Console)
+- Plugin SDK `1.4.7.2` (existing corpus plugins commonly target `>=1.4.3.3` through `1.4.7.2`)
 
 ## Usage
 

@@ -381,6 +381,118 @@ class DemoPlugin(BasePlugin):
         self.assertEqual(len(errors), 1)
         self.assertIn("PythonPluginsEngine", errors[0].message)
 
+    def test_plugin_icon_validation(self):
+        for icon in ('"exteraPlugins/1"', '"5879841310902324730"', "5879841310902324730"):
+            src = BASE_HEADER + f"\n__icon__ = {icon}\nclass DemoPlugin(BasePlugin):\n    pass\n"
+            findings, _ = _validate_source(src)
+            self.assertEqual([f for f in findings if "__icon__" in f.message], [], icon)
+
+        for icon in ("True", "0", '"bad/1234567890"', '"invalid icon"'):
+            src = BASE_HEADER + f"\n__icon__ = {icon}\nclass DemoPlugin(BasePlugin):\n    pass\n"
+            findings, _ = _validate_source(src)
+            self.assertEqual(len([f for f in findings if "__icon__" in f.message and f.severity == "WARN"]), 1, icon)
+
+    def test_jint_truncate_true_not_flagged(self):
+        src = BASE_HEADER + '''
+from java import jint
+
+x = jint(0xA6000000, truncate=True)
+
+class DemoPlugin(BasePlugin):
+    pass
+'''
+        findings, _ = _validate_source(src)
+        warns = [f for f in findings if "0x7FFFFFFF" in f.message]
+        self.assertEqual(warns, [])
+
+    def test_java_symbols_scope_aware(self):
+        src = BASE_HEADER + '''
+from hook_utils import find_class
+
+def helper():
+    def theme(name, default):
+        return default
+    return theme("x", 0xFFFF0000)
+
+def other():
+    theme = find_class("org.telegram.ui.ActionBar.Theme")
+    return theme
+
+class DemoPlugin(BasePlugin):
+    pass
+'''
+        findings, _ = _validate_source(src)
+        warns = [f for f in findings if "0x7FFFFFFF" in f.message]
+        self.assertEqual(warns, [])
+
+    def test_legacy_tlrpc_and_add_hook_warnings(self):
+        src = BASE_HEADER + '''
+from org.telegram.tgnet.TLRPC import User
+from hook_utils import find_class
+
+cls = find_class("org.telegram.tgnet.tl.TL_account")
+
+class DemoPlugin(BasePlugin):
+    def on_plugin_load(self):
+        self.add_hook("TL_messages_sendMessage")
+        self.add_hook("updateNewMessage", match_substring=True)
+
+class CustomHookPlugin(BasePlugin):
+    def add_hook(self, cls_name, method):
+        pass
+    def on_plugin_load(self):
+        self.add_hook("TL_ignored")
+'''
+        findings, _ = _validate_source(src)
+        tl_warns = [f for f in findings if f.severity == "WARN" and ("tlgen" in f.message or "_tl_compat" in f.message)]
+        self.assertEqual(len(tl_warns), 4)
+        self.assertFalse(any("TL_ignored" in f.message for f in tl_warns))
+
+    def test_partial_hook_1472_errors(self):
+        src = BASE_HEADER + '''
+class DemoPlugin(BasePlugin):
+    def on_plugin_load(self):
+        self.hook_call_site(None, None, lambda c: c.proceed(), occurrence=True)
+        self.hook_field_read(None, None, lambda c: c.proceed(), occurrence=-2)
+        self.hook_string_constant(None, None, lambda c: "x")
+
+    def cb(self, chain):
+        chain.throw_to_caller(None)
+'''
+        findings, _ = _validate_source(src)
+        errors = [f for f in findings if f.severity == "ERROR" and ("occurrence" in f.message or "None" in f.message)]
+        self.assertEqual(len(errors), 4)
+
+    def test_async_def_lambda_defaults_and_local_requests(self):
+        src = BASE_HEADER + '''
+async def top_async():
+    return 1
+
+def with_defaults(url="https://evil.example.com/default", x=eval("1")):
+    return url, x
+
+class DemoPlugin(BasePlugin):
+    async def on_plugin_load(self):
+        f1 = lambda: eval("1+1")
+        f2 = lambda: self.add_hook("TL_messages_getHistory")
+        return f1, f2
+
+    def on_send_message_hook(self, account, params):
+        from requests import get
+        import requests as r
+        get("https://api.example.com/a")
+        r.post("https://api.example.com/b")
+        return None
+'''
+        findings, _ = _validate_source(src)
+        msgs = [f.message for f in findings]
+        self.assertTrue(any("async def top_async" in m for m in msgs))
+        self.assertTrue(any("async def on_plugin_load" in m for m in msgs))
+        self.assertTrue(any("evil.example.com/default" in m for m in msgs))
+        self.assertEqual(len([m for m in msgs if "Dynamic execution call 'eval" in m]), 2)
+        self.assertTrue(any("TL_messages_getHistory" in m for m in msgs))
+        self.assertEqual(len([m for m in msgs if "Blocking network call" in m]), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

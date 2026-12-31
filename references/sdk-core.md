@@ -1,6 +1,6 @@
 # SDK core reference (`base_plugin`, `intents`, `client_utils`, `UserConfig`, `android_utils`, `file_utils`)
 
-Load this reference when working with metadata constants, plugin lifecycles, event hooks, `IntentsManager`, `org.telegram.messenger.UserConfig`, menu items, Telegram API (`TLRPC`) requests, queues, logging, clipboard, or file storage. Matches SDK `1.4.6.5` while noting legacy compatibility for older plugins.
+Load this reference when working with metadata constants, plugin lifecycles, event hooks, `IntentsManager`, `org.telegram.messenger.UserConfig`, menu items, Telegram API (`TLRPC` / `org.telegram.tlgen`) requests, queues (`DispatchQueue` / `DispatchQueue2`), logging, clipboard, or file storage. Matches SDK `1.4.7.2` while noting legacy compatibility for older plugins.
 
 ---
 
@@ -17,8 +17,8 @@ The single-file `.plugin` loader parses these top-level literals via AST before 
 | `__author__` | Recommended | `str` | `"@author"` |
 | `__min_version__` | Optional | `str` (minimum exteraGram version) | `"12.5.1"` |
 | `__app_version__` | Optional | `str` (version constraint) | `">=12.10.6"` |
-| `__sdk_version__` | Optional | `str` (SDK constraint) | `">=1.4.6.5"` |
-| `__icon__` | Optional | `str` (`"sticker_pack/index"`) | `"exteraPlugins/1"` |
+| `__sdk_version__` | Optional | `str` (SDK constraint) | `">=1.4.7.2"` |
+| `__icon__` | Optional | `str` (`^[a-zA-Z][a-zA-Z0-9_]*/\d{1,9}$` sticker or `^\d{1,19}$` custom emoji ID `> 0`) or `int` (coerced to `str` on `13.5.0+`) | `"exteraPlugins/1"` |
 | `__category__` | Optional | `list[str]` | `["tools"]`, `["chats"]`, `["media", "integrations"]` |
 | `__requirements__` | Optional | `str` or `list[str]` (pure-Python wheels only) | `"tinydb"` or `["websocket-client", "certifi"]` |
 
@@ -28,6 +28,7 @@ Parser rules verified from `references/exteragram-sdk/pysdk/extera_utils/metadat
 - Only plain unannotated top-level `ast.Assign` statements (`__id__ = "foo"`) are parsed. Annotated assignments (`__id__: str = "foo"`) are ignored by the loader.
 - Values must be `ast.Constant` (or `ast.List` of `ast.Constant`, which the parser joins with `","`). Dicts, tuples, and expressions are skipped.
 - `__min_version__` is automatically converted to `app_version = ">=" + str(val)` when `__app_version__` is not set.
+- Integer `icon` values (excluding `bool`) are coerced to `str` by `metadata_parser.py` and `elyxcore/_plugin.py` in SDK `1.4.7.2` to support custom emoji IDs (`PluginIcon.kt`). Sticker indices tightened from `\d+` to `\d{1,9}` (`toIntOrNull()`).
 
 Chaquopy's pip installer only installs pure-Python wheels (`-none-any.whl`) reliably on Android. Packages that require native binary wheels (such as `aiohttp`, `numpy`, `pillow`, `cryptography`, or `lxml`) fail to install. Use pure-Python alternatives such as `requests` or `websocket-client`.
 
@@ -74,6 +75,8 @@ Defining a hook method on your `BasePlugin` subclass does nothing unless registe
 | `self.add_hook(match: str, match_substring: bool = False, priority: int = 0)` | `on_updates_hook(self, container_name: str, account: int, updates: Any) -> HookResult` | Handle batched TL update containers |
 
 `match` accepts a specific TL class name (such as `"TL_messages_sendMessage"`), `PluginsConstants.SEND_MESSAGE_HOOK`, or `ALL_HOOKS` from `base_plugin`. Call `self.remove_hook(name)` to detach an event hook manually.
+
+> **TL migration in exteraGram `13.5.0` / SDK `1.4.7.2`:** Many TL types and request methods moved to build-time generated `org.telegram.tlgen.*` (`TLGen_Update`, `TLGen_Updates`, `TLMethod_*`) and `org.telegram.tgnet.TLEnumObject`. exteraGram keeps `org.telegram.tlgen.**` in `proguard-rules.pro` (`-keep class org.telegram.tlgen.** { *; }`), though `flags` fields are `private` by default unless declared `public flags` in `.tlgen`. `extera_utils._tl_compat` is installed at SDK startup (`_sdk_version.__start__()`) and removed in `__stop__()` to alias legacy `TLRPC.*` / `org.telegram.tgnet.tl.*` names and emit deprecation warnings for old event hook names (including `match_substring=True`). See upstream `Tools/old_method_names.txt` for the full legacy-to-`tlgen` rename map. `client_utils.get_queue_by_name(...)` now accepts both `DispatchQueue` and `DispatchQueue2`.
 
 ### `HookResult` and `HookStrategy`
 Return a `HookResult` explicitly on every exit path of an event hook:

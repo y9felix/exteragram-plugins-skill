@@ -9,8 +9,8 @@ description: Use when building, inspecting, auditing, modifying, debugging, or p
 
 Target these defaults unless an existing plugin declares an older version constraint:
 - **Python runtime.** Python 3.11 on Chaquopy v16.
-- **exteraGram app.** Version `>=12.5.1` is required to avoid safe mode. Use `>=12.6.4` (build `66999`) for `IntentsManager`, `>=12.10.6` for newer UI and blur APIs, and `>=13.1.1` for newer MainTabs and Material 3 hooks. Partial hooks (`hook_call_site` and siblings) require a build that ships `com.exteragram.hook.ExteraHook` and `PluginsController.addPartialHook`.
-- **Plugin SDK.** Version `1.4.6.5` (existing corpus plugins commonly target `>=1.4.3.3` through `1.4.6.5`).
+- **exteraGram app.** Version `>=12.5.1` is required to avoid safe mode. Use `>=12.6.4` (build `66999`) for `IntentsManager`, `>=12.10.6` for newer UI and blur APIs, `>=13.1.1` for newer MainTabs and Material 3 hooks, and `>=13.5.0` (build `7494`) for `org.telegram.tlgen`, custom emoji `__icon__` IDs, `Selector(dialog=True)`, `DispatchQueue2`, and the in-app Debug Console. Partial hooks (`hook_call_site` and siblings) require a build that ships `com.exteragram.hook.ExteraHook` and `PluginsController.addPartialHook`.
+- **Plugin SDK.** Version `1.4.7.2` (existing corpus plugins commonly target `>=1.4.3.3` through `1.4.7.2`).
 
 ---
 
@@ -31,12 +31,12 @@ python3 scripts/validate_plugin.py <path/to/plugin.plugin|plugin.elyx|elyx_dir>
 ### 2. Preserve compatibility
 - **Keep `__id__` unchanged** unless the user asks to fork the plugin. Renaming creates a duplicate entry and orphans saved settings.
 - **Keep existing setting keys and types stable.** If you migrate a key, read the old key as a fallback before returning a default.
-- **Respect the plugin's declared version floor.** Do not call 1.4.6.5-only APIs (`IntentsManager`, `hook_call_site`, `AccountClient`, `hook_utils.get_method`) in a plugin targeting an older `__min_version__` or `__sdk_version__` without guarding the import or updating the version requirement and telling the user.
+- **Respect the plugin's declared version floor.** Do not call 1.4.6.5-only APIs (`IntentsManager`, `hook_call_site`, `AccountClient`, `hook_utils.get_method`) or 1.4.7.2 / 13.5.0-only APIs (`Selector(dialog=True)`, `DispatchQueue2`, custom emoji `__icon__`) in a plugin targeting an older `__min_version__` or `__sdk_version__` without guarding the import or updating the version requirement and telling the user.
 - **Preserve author attribution.** Keep the original `__author__` intact and append edits cleanly when needed.
 - **Bump `__version__`** monotonically when delivering functional changes or fixes unless the user asks to keep the current version.
 
 ### 3. Verify symbols, make surgical edits, and re-validate
-- **Verify before hooking or calling.** Before touching Telegram/Android Java classes, grep `references/classes/<Class>.md` (indexed in `references/classes.md`, exteraGram `13.2.2`) for exact members and nested `Outer$Inner` names, and null-check `get_method` / `get_field` against R8 optimization. For SDK or host behavior, grep `references/exteragram-sdk/pysdk/` or `references/exteragram-sdk/java/com/exteragram/messenger/plugins/`.
+- **Verify before hooking or calling.** Before touching Telegram/Android Java classes, grep `references/classes/<Class>.md` (indexed in `references/classes.md`, exteraGram `13.5.0`) for exact members and nested `Outer$Inner` names, and null-check `get_method` / `get_field` against R8 optimization. Note that in `13.5.0` many TL classes and request methods moved to build-time generated `org.telegram.tlgen.*` (`TLGen_*`, `TLMethod_*`), with `extera_utils._tl_compat` aliasing legacy `TLRPC.*` names at runtime. For SDK or host behavior, grep `references/exteragram-sdk/pysdk/` or `references/exteragram-sdk/java/com/exteragram/messenger/plugins/`.
 - Keep a single-file `.plugin` as a single self-contained file unless the user asks to convert it to `.elyx`.
 - Change only what the request needs and leave unrelated working hooks untouched.
 - Re-run `validate_plugin.py` on the modified `.plugin`, `.elyx`, or unpacked Elyx directory.
@@ -82,7 +82,7 @@ exteraGram plugins execute inside the user's personal Telegram account with acce
 
 Load the matching file in `references/` before writing non-trivial code in that domain:
 
-1. **Static AST metadata for `.plugin` files.** Keep `__id__`, `__name__`, `__description__`, `__author__`, `__version__`, `__icon__`, `__category__`, `__min_version__`, `__app_version__`, `__sdk_version__`, and `__requirements__` as plain top-level `ast.Assign` literals (unannotated; `metadata_parser.py` ignores `AnnAssign` like `__id__: str = ...`).
+1. **Static AST metadata for `.plugin` files.** Keep `__id__`, `__name__`, `__description__`, `__author__`, `__version__`, `__icon__` (`"pack/index"` or custom emoji ID string/int on `>=13.5.0`), `__category__`, `__min_version__`, `__app_version__`, `__sdk_version__`, and `__requirements__` as plain top-level `ast.Assign` literals (unannotated; `metadata_parser.py` ignores `AnnAssign` like `__id__: str = ...`).
 2. **Explicit hook registration.** Defining `on_send_message_hook` or any TL event hook does nothing until registered via `self.add_on_send_message_hook()` or `self.add_hook(...)` in `on_plugin_load(self)`.
 3. **Guaranteed `HookResult` returns and null-safe params.** Every exit path of an event hook must return a `HookResult` explicitly, never `None` or implicit fallthrough. Guard `getattr(params, "message", None)` and optional TL fields before reading or mutating. On `MessageObject`, read `message.messageOwner.message` before `message.messageText` because media messages store placeholders like `"Photo"` in `messageText`. Return one of:
    - Unchanged: `return HookResult()`

@@ -8,7 +8,7 @@ Load this reference when inspecting, editing, validating, or packaging `.elyx` o
 
 Use Elyx when a plugin needs multiple Python modules, bundled assets (images, SVGs, fonts, Lottie files), YAML or JSON locale tables, or bundled pure-Python wheels.
 
-### Manifest schemas (`elyxcore` SDK `1.4.6.5`)
+### Manifest schemas (`elyxcore` SDK `1.4.7.2`)
 `.elyx` and `.eaf` archives are standard ZIP files supporting YAML (`.yaml` or `.yml`) and JSON (`.json`) manifests at the archive root, in either a flat root layout or a nested package directory.
 
 - **Refmap (`refmap.yaml`, `refmap.yml`, or `refmap.json`).** Maps archive paths for `elyxcore`:
@@ -57,11 +57,13 @@ python3 scripts/package_elyx.py <path/to/elyx_dir> -o <output.elyx>
 
 ---
 
-## 2. ADB DevServer live-reload protocol
+## 2. ADB DevServer and Debug Console (`13.5.0+`)
 
 Requires Developer Mode and DevServer enabled in exteraGram settings.
 
 > **Security caveat.** DevServer can read, overwrite, and delete installed plugins over loopback (`127.0.0.1:42690`). Keep DevServer enabled only during active local development, and turn it off afterward.
+
+In SDK `1.4.7.2`, `dev_server.py` uses a blocking `selectors.select()` loop with a `socket.socketpair()` wakeup for clean shutdown (`STOP_JOIN_TIMEOUT = 2.0`; `ACCEPT_TIMEOUT` is defined but unused). `elyxcore/_importer.py` also adds `_module_under_dir()` and `invalidate_path_caches()` to remove stale top-level modules on unload. exteraGram `13.5.0` also ships an in-app **Debug Console** and remote debug/trace session (`extera_utils/debug_console.py`, `extera_utils/debug_session.py`, and Java `com.exteragram.messenger.plugins.debug.*`: `DebugConsoleController`, `DebugRemoteSession`, `TraceHook`, `TraceBuffer`, `TraceSite`).
 
 ### Setup
 ```bash

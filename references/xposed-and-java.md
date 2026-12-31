@@ -1,13 +1,13 @@
 # Xposed, partial hooks, managed Java subclasses, and Chaquopy reference
 
-Load this reference when hooking Telegram or Android Java classes, using partial hooks (`hook_call_site` and siblings), defining managed Java subclasses (`@java_subclass`, `jMVELoverride`, `jgetmethod`), calling Java reflection APIs, or writing Chaquopy bridge code (`jclass`, `dynamic_proxy`, `jint`, `jarray`). Matches SDK `1.4.6.5` while keeping older-SDK fallbacks for existing plugins.
+Load this reference when hooking Telegram or Android Java classes, using partial hooks (`hook_call_site` and siblings), defining managed Java subclasses (`@java_subclass`, `jMVELoverride`, `jgetmethod`), calling Java reflection APIs, or writing Chaquopy bridge code (`jclass`, `dynamic_proxy`, `jint`, `jarray`). Matches SDK `1.4.7.2` while keeping older-SDK fallbacks for existing plugins.
 
 ---
 
 ## 1. Resolving Java classes and members (`hook_utils`)
 
-### SDK `1.4.6.5` reflection helpers
-SDK `1.4.6.5` adds superclass-walking reflection helpers in `hook_utils` that accept class names, primitive names (`"int"`, `"boolean[]"`), `find_class(...)` wrappers, or `java.lang.Class` objects:
+### SDK `1.4.7.2` reflection and compatibility helpers
+SDK `1.4.6.5+` adds superclass-walking reflection helpers in `hook_utils` that accept class names, primitive names (`"int"`, `"boolean[]"`), `find_class(...)` wrappers, or `java.lang.Class` objects. In SDK `1.4.7.2` (`13.5.0`), `find_class`, `_java_lang_class` fallback, and `_class_for_name` (including `[L.../...;` slash-to-dot array normalization) route through `extera_utils._tl_compat` when installed to alias legacy `TLRPC.*` / `org.telegram.tgnet.tl.*` names to `org.telegram.tlgen.*`. Partial hooks (`hook_call_site`, `hook_field_read`, `hook_field_write`, `hook_string_constant`, `hook_return_value`) validate that `occurrence` is an `int` (not `bool`) `>= -1`, reject `None` in `throw_to_caller` and `hook_string_constant`, convert `PartialChain.args` via `.toArray()`, and support constructors without `getReturnType()`. In `extera_utils/classes.py`, `Base.__init_subclass__` tracks proxy classes for cleanup and resolves ownership via `by_path=True`.
 - `find_class(class_name)`. Returns a Chaquopy `jclass` proxy for calling constructors or static methods, or `None` if not found.
 - `java_class(clazz)`. Returns the `java.lang.Class` object for reflection.
 - `get_method(clazz, method_name, *param_types)`. Walks superclasses, sets `setAccessible(True)`, and returns the `Method` or `None`.
@@ -358,7 +358,7 @@ Available `HookFilter` helpers in `base_plugin`:
 ### Rules for hot hooks
 1. Check whether a higher-level SDK hook (`on_send_message_hook`, `add_intent_hook`, `MenuItemData`) or a targeted `hook_call_site` solves the task before hooking a hot method globally.
 2. Never run I/O, JSON serialization, regex compilation, or setting writes inside a hot Java hook. Cache compiled regexes and settings in memory and refresh them in `on_change` callbacks.
-3. Grep `references/classes.md` -> `references/classes/<Class>.md` (exteraGram `13.2.2` source indexes) for exact field, method, overload, and `Outer$Inner` names, and check `references/exteragram-sdk/java/com/exteragram/messenger/plugins/hooks/` for host hook behavior. Always null-check `get_method` / `get_field` because release APKs are R8-optimized.
+3. Grep `references/classes.md` -> `references/classes/<Class>.md` (exteraGram `13.5.0` source indexes) for exact field, method, overload, and `Outer$Inner` names, and check `references/exteragram-sdk/java/com/exteragram/messenger/plugins/hooks/` for host hook behavior. Always null-check `get_method` / `get_field` because release APKs are R8-optimized.
 
 ---
 

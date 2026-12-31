@@ -32,6 +32,7 @@ Exit codes:
 
 from __future__ import annotations
 
+import argparse
 import ast
 import io
 import json
@@ -45,12 +46,14 @@ from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
 try:
     import yaml  # type: ignore
-except ImportError:  # pragma: no cover - installed in workspace; kept as guard
+except ImportError:
     yaml = None
 
 REQUIRED_METADATA = ("__id__", "__name__")
 RECOMMENDED_METADATA = ("__version__", "__description__", "__author__")
 PLUGIN_ID_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9_-]{1,31}$")
+PLUGIN_ICON_STICKER_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9_]*/\d{1,9}$")
+PLUGIN_ICON_EMOJI_RE = re.compile(r"^\d{1,19}$")
 ALL_STATIC_METADATA = {
     "__id__",
     "__name__",
@@ -251,7 +254,7 @@ LONG_SAFE_FULL_CALLS = {
 
 JAVA_INT_MAX = 0x7FFFFFFF
 
-# Elyx constants matching elyxcore/_plugin.py (SDK 1.4.6.5)
+# Elyx constants matching elyxcore/_plugin.py (SDK 1.4.7.2)
 ELYX_REFMAP_FILES = ("refmap.yaml", "refmap.yml", "refmap.json")
 ELYX_METAINFO_FILES = ("metainfo.yaml", "metainfo.yml", "metainfo.json")
 ELYX_ALLOWED_METAINFO = {
@@ -329,6 +332,17 @@ def _iter_direct_nodes(stmts: Iterable[ast.stmt]) -> Iterable[ast.AST]:
         for child in ast.iter_child_nodes(node):
             if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)):
                 continue
+            stack.append(child)
+
+
+def _iter_child_scopes(stmts: Iterable[ast.stmt]) -> Iterable[ast.AST]:
+    stack: List[ast.AST] = list(stmts)
+    while stack:
+        node = stack.pop()
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+            yield node
+            continue
+        for child in ast.iter_child_nodes(node):
             stack.append(child)
 
 
@@ -420,6 +434,30 @@ def _extract_large_int_literal(expr: ast.AST) -> Optional[int]:
     return None
 
 
+def _is_valid_plugin_icon(val: Any) -> bool:
+    if isinstance(val, bool):
+        return False
+    if isinstance(val, int):
+        return val > 0 and len(str(val)) <= 19
+    if isinstance(val, str):
+        s = val.strip()
+        if "/" in s:
+            return bool(PLUGIN_ICON_STICKER_RE.match(s))
+        if PLUGIN_ICON_EMOJI_RE.match(s):
+            return int(s) > 0
+    return False
+
+
+def _jint_has_truncate_true(call: ast.Call) -> bool:
+    leaf = get_call_name(call).rsplit(".", 1)[-1]
+    if leaf not in {"jint", "jlong"}:
+        return False
+    for kw in call.keywords:
+        if kw.arg == "truncate" and isinstance(kw.value, ast.Constant) and kw.value.value is True:
+            return True
+    return False
+
+
 def validate_source(
     source: str,
     filename: str = "<string>",
@@ -472,6 +510,12 @@ def validate_source(
                         "ERROR",
                         node.lineno,
                         f"Metadata '__id__' value {val!r} must match ^[a-zA-Z][a-zA-Z0-9_-]{{1,31}}$ (PythonPluginsEngine).",
+                    )
+                if name == "__icon__" and not _is_valid_plugin_icon(val):
+                    add_finding(
+                        "WARN",
+                        node.lineno,
+                        f"Metadata '__icon__' value {val!r} does not match PluginIcon.kt (sticker 'pack/index' with 1-9 digits, or custom emoji ID > 0 with 1-19 digits).",
                     )
                 if name == "__requirements__":
                     for req in iter_requirement_specs(val):
@@ -611,51 +655,281 @@ def validate_source(
                                 f"Hook callback '{item.name}' in '{node.name}' lacks a top-level try/except fail-open guard.",
                             )
 
-    # 2c. Collect import aliases & dynamically resolved Java classes for hook and call checks
-    android_utils_r_aliases: Set[str] = set()
-    tg_r_aliases: Set[str] = set()
-    java_symbols: Set[str] = set()
+    # 2c. Collect module-level and scope-local import aliases & Java symbols
+    module_java_symbols: Set[str] = set()
     requests_module_aliases: Set[str] = {"requests"}
     requests_fn_aliases: Set[str] = set()
     requests_callable_names = {"get", "post", "put", "delete", "patch", "head", "options", "request", "Session"}
+    classes_overriding_add_hook: Set[str] = set()
 
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            for alias in node.names:
-                root = alias.name.split(".")[0]
-                if root in JAVA_IMPORT_ROOTS:
-                    java_symbols.add(alias.asname or root)
-                if alias.name == "requests":
-                    requests_module_aliases.add(alias.asname or "requests")
-        elif isinstance(node, ast.ImportFrom) and node.module:
-            root = node.module.split(".")[0]
-            if root in JAVA_IMPORT_ROOTS:
-                for alias in node.names:
-                    java_symbols.add(alias.asname or alias.name)
-            if node.module == "requests":
-                for alias in node.names:
-                    if alias.name in requests_callable_names:
-                        requests_fn_aliases.add(alias.asname or alias.name)
-            elif node.module == "android_utils":
-                for alias in node.names:
-                    if alias.name == "R":
-                        android_utils_r_aliases.add(alias.asname or alias.name)
-            elif node.module == "org.telegram.messenger":
-                for alias in node.names:
-                    if alias.name == "R":
-                        tg_r_aliases.add(alias.asname or alias.name)
-        elif isinstance(node, ast.Assign) and isinstance(node.value, ast.Call):
-            rhs_leaf = get_call_name(node.value).rsplit(".", 1)[-1]
-            if rhs_leaf in {"find_class", "jclass", "java_class"}:
-                for target in node.targets:
-                    if isinstance(target, ast.Name):
-                        java_symbols.add(target.id)
-        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and isinstance(node.value, ast.Call):
-            rhs_leaf = get_call_name(node.value).rsplit(".", 1)[-1]
-            if rhs_leaf in {"find_class", "jclass", "java_class"}:
-                java_symbols.add(node.target.id)
+    for node in tree.body:
+        if isinstance(node, ast.ClassDef):
+            for item in node.body:
+                if isinstance(item, ast.FunctionDef) and item.name == "add_hook":
+                    classes_overriding_add_hook.add(node.name)
 
-    # 2d. Blocking requests calls directly inside hooks (skipping nested worker defs/lambdas)
+    def _collect_scope_symbols(stmts: List[ast.stmt]) -> Tuple[Set[str], Set[str], Set[str]]:
+        j_syms: Set[str] = set()
+        au_r: Set[str] = set()
+        tg_r: Set[str] = set()
+        for stmt in stmts:
+            if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                continue
+            for n in _iter_direct_nodes([stmt]):
+                if isinstance(n, ast.Import):
+                    for alias in n.names:
+                        root = alias.name.split(".")[0]
+                        if root in JAVA_IMPORT_ROOTS:
+                            j_syms.add(alias.asname or root)
+                        if alias.name == "requests":
+                            requests_module_aliases.add(alias.asname or "requests")
+                        if alias.name.startswith("org.telegram.tgnet.TLRPC") or alias.name.startswith("org.telegram.tgnet.tl."):
+                            add_finding(
+                                "WARN",
+                                n.lineno,
+                                f"Imports legacy TL class '{alias.name}': many TL types moved to org.telegram.tlgen.* in exteraGram 13.5.0 (aliased by _tl_compat).",
+                            )
+                elif isinstance(n, ast.ImportFrom) and n.module:
+                    root = n.module.split(".")[0]
+                    if root in JAVA_IMPORT_ROOTS:
+                        for alias in n.names:
+                            j_syms.add(alias.asname or alias.name)
+                    if n.module == "org.telegram.tgnet.TLRPC" or n.module.startswith("org.telegram.tgnet.TLRPC.") or n.module.startswith("org.telegram.tgnet.tl."):
+                        add_finding(
+                            "WARN",
+                            n.lineno,
+                            f"Imports from legacy TL module '{n.module}': many TL types moved to org.telegram.tlgen.* in exteraGram 13.5.0 (aliased by _tl_compat).",
+                        )
+                    if n.module == "requests":
+                        for alias in n.names:
+                            if alias.name in requests_callable_names:
+                                requests_fn_aliases.add(alias.asname or alias.name)
+                    elif n.module == "android_utils":
+                        for alias in n.names:
+                            if alias.name == "R":
+                                au_r.add(alias.asname or alias.name)
+                    elif n.module == "org.telegram.messenger":
+                        for alias in n.names:
+                            if alias.name == "R":
+                                tg_r.add(alias.asname or alias.name)
+                elif isinstance(n, ast.Assign) and isinstance(n.value, ast.Call):
+                    rhs_leaf = get_call_name(n.value).rsplit(".", 1)[-1]
+                    if rhs_leaf in {"find_class", "jclass", "java_class"}:
+                        for target in n.targets:
+                            if isinstance(target, ast.Name):
+                                j_syms.add(target.id)
+                elif isinstance(n, ast.AnnAssign) and isinstance(n.target, ast.Name) and isinstance(n.value, ast.Call):
+                    rhs_leaf = get_call_name(n.value).rsplit(".", 1)[-1]
+                    if rhs_leaf in {"find_class", "jclass", "java_class"}:
+                        j_syms.add(n.target.id)
+        return j_syms, au_r, tg_r
+
+    module_java_symbols, module_au_r, module_tg_r = _collect_scope_symbols(tree.body)
+
+    def _expr_stmts(exprs: Iterable[Optional[ast.expr]]) -> List[ast.stmt]:
+        return [ast.Expr(value=e) for e in exprs if e is not None]
+
+    def _scope_header_stmts(node: ast.AST) -> List[ast.stmt]:
+        exprs: List[Optional[ast.expr]] = []
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            exprs.extend(node.decorator_list)
+            exprs.extend(node.args.defaults)
+            exprs.extend(node.args.kw_defaults)
+            exprs.append(node.returns)
+            for arg in (
+                list(node.args.posonlyargs)
+                + list(node.args.args)
+                + list(node.args.kwonlyargs)
+                + ([node.args.vararg] if node.args.vararg else [])
+                + ([node.args.kwarg] if node.args.kwarg else [])
+            ):
+                exprs.append(arg.annotation)
+        elif isinstance(node, ast.ClassDef):
+            exprs.extend(node.decorator_list)
+            exprs.extend(node.bases)
+            exprs.extend(kw.value for kw in node.keywords)
+        elif isinstance(node, ast.Lambda):
+            exprs.extend(node.args.defaults)
+            exprs.extend(node.args.kw_defaults)
+        return _expr_stmts(exprs)
+
+    def _walk_scope(
+        stmts: List[ast.stmt],
+        parent_j: Set[str],
+        parent_au_r: Set[str],
+        parent_tg_r: Set[str],
+        current_class: str = "",
+    ) -> None:
+        local_j, local_au_r, local_tg_r = _collect_scope_symbols(stmts)
+        j_syms = parent_j | local_j
+        au_r = (parent_au_r | local_au_r) - (parent_tg_r | local_tg_r)
+        tg_r = parent_tg_r | local_tg_r
+        local_defs = {
+            s.name for s in stmts if isinstance(s, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+        }
+        j_syms = j_syms - local_defs
+
+        direct_stmts = [s for s in stmts if not isinstance(s, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))]
+        for node in _iter_direct_nodes(direct_stmts):
+            if isinstance(node, ast.AsyncFunctionDef):
+                add_finding(
+                    "WARN",
+                    node.lineno,
+                    f"Uses 'async def {node.name}': exteraGram hooks and callbacks run synchronously without a managed asyncio loop.",
+                )
+
+            if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+                if node.value.id in au_r and node.attr in ANDROID_R_NAMESPACES:
+                    add_finding(
+                        "WARN",
+                        node.lineno,
+                        f"Accesses '{node.value.id}.{node.attr}' on android_utils.R (a Java Runnable wrapper); use org.telegram.messenger.R for Android resources.",
+                    )
+
+            if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                for url in URL_PATTERN.findall(node.value):
+                    host_match = re.match(r"^https?://([^/:?#]+)", url, re.I)
+                    host = host_match.group(1).lower() if host_match else ""
+                    if host in XML_NAMESPACE_HOSTS:
+                        continue
+                    add_finding("AUDIT", node.lineno, f"Contains hardcoded URL: {url[:100]}")
+
+            if isinstance(node, ast.Call):
+                cname = get_call_name(node)
+                leaf = cname.rsplit(".", 1)[-1]
+
+                if isinstance(node.func, ast.Attribute) and node.func.attr == "invoke":
+                    for arg in node.args:
+                        if isinstance(arg, ast.Call):
+                            arg_cname = get_call_name(arg)
+                            arg_leaf = arg_cname.rsplit(".", 1)[-1]
+                            if arg_leaf in PRIMITIVE_WRAPPERS:
+                                add_finding(
+                                    "WARN",
+                                    node.lineno,
+                                    f"Passes primitive wrapper '{arg_cname}(...)' to invoke(...): Java Method.invoke expects boxed objects (use java.lang.Integer or Python int).",
+                                )
+
+                if _is_java_like_call(node, cname, j_syms) and not _jint_has_truncate_true(node):
+                    arg_exprs = list(node.args) + [kw.value for kw in node.keywords]
+                    for arg_expr in arg_exprs:
+                        large_val = _extract_large_int_literal(arg_expr)
+                        if large_val is not None:
+                            add_finding(
+                                "WARN",
+                                getattr(arg_expr, "lineno", node.lineno),
+                                f"Integer literal {hex(large_val)} ({large_val}) exceeds signed 32-bit Java int max (0x7FFFFFFF) in '{cname}(...)'; convert to signed 32-bit int (val - 0x100000000) or wrap in java.lang.Long if a long is expected.",
+                            )
+
+                if leaf in {"find_class", "jclass", "java_class"} and node.args:
+                    first = node.args[0]
+                    if isinstance(first, ast.Constant) and isinstance(first.value, str):
+                        if first.value.startswith("org.telegram.tgnet.TLRPC") or first.value.startswith("org.telegram.tgnet.tl."):
+                            add_finding(
+                                "WARN",
+                                node.lineno,
+                                f"Looks up legacy TL class '{first.value}': many TL types moved to org.telegram.tlgen.* in exteraGram 13.5.0 (aliased by _tl_compat).",
+                            )
+
+                if leaf == "add_hook" and current_class not in classes_overriding_add_hook and node.args:
+                    first = node.args[0]
+                    if isinstance(first, ast.Constant) and isinstance(first.value, str):
+                        is_sub = any(
+                            kw.arg == "match_substring" and isinstance(kw.value, ast.Constant) and kw.value.value is True
+                            for kw in node.keywords
+                        )
+                        if first.value.startswith("TL_"):
+                            add_finding(
+                                "WARN",
+                                node.lineno,
+                                f"Event hook '{first.value}' uses legacy TL name; verify against exteraGram 13.5.0 / _tl_compat deprecation warnings.",
+                            )
+                        elif is_sub and first.value:
+                            add_finding(
+                                "WARN",
+                                node.lineno,
+                                f"Substring event hook '{first.value}' (match_substring=True) may match legacy TL names in exteraGram 13.5.0; verify against _tl_compat.",
+                            )
+
+                if leaf in {"hook_call_site", "hook_field_read", "hook_field_write", "hook_string_constant", "hook_return_value"}:
+                    for kw in node.keywords:
+                        if kw.arg == "occurrence":
+                            ov = None
+                            if isinstance(kw.value, ast.Constant):
+                                ov = kw.value.value
+                            elif (
+                                isinstance(kw.value, ast.UnaryOp)
+                                and isinstance(kw.value.op, ast.USub)
+                                and isinstance(kw.value.operand, ast.Constant)
+                                and type(kw.value.operand.value) is int
+                            ):
+                                ov = -kw.value.operand.value
+                            if isinstance(ov, bool) or (isinstance(ov, int) and ov < -1):
+                                add_finding(
+                                    "ERROR",
+                                    node.lineno,
+                                    f"Partial hook '{leaf}' requires occurrence to be -1 or a non-negative int (not bool), got {ov!r}.",
+                                )
+                    if leaf == "hook_string_constant":
+                        text_node = node.args[1] if len(node.args) >= 2 else None
+                        for kw in node.keywords:
+                            if kw.arg == "text":
+                                text_node = kw.value
+                        if isinstance(text_node, ast.Constant) and text_node.value is None:
+                            add_finding(
+                                "ERROR",
+                                node.lineno,
+                                "hook_string_constant text cannot be None (SDK 1.4.7.2 returns None).",
+                            )
+
+                if leaf == "throw_to_caller" and node.args:
+                    if isinstance(node.args[0], ast.Constant) and node.args[0].value is None:
+                        add_finding(
+                            "ERROR",
+                            node.lineno,
+                            "PartialChain.throw_to_caller(None) raises TypeError in SDK 1.4.7.2.",
+                        )
+
+                if cname in {"eval", "exec", "compile", "__import__"}:
+                    add_finding("AUDIT", node.lineno, f"Dynamic execution call '{cname}(...)': inspect carefully.")
+                if leaf in DEX_CLASS_LOADERS:
+                    add_finding("AUDIT", node.lineno, f"Dynamic DEX class loader '{cname}(...)': inspect opaque bytecode carefully.")
+                if cname.startswith(("subprocess.", "os.system", "os.popen")) or leaf == "ProcessBuilder":
+                    add_finding("AUDIT", node.lineno, f"Shell/process execution call '{cname}(...)': inspect carefully.")
+                if isinstance(node.func, ast.Attribute) and node.func.attr == "exec" and isinstance(node.func.value, ast.Call):
+                    if get_call_name(node.func.value).endswith("getRuntime"):
+                        add_finding("AUDIT", node.lineno, "Shell/process execution call 'Runtime.getRuntime().exec(...)': inspect carefully.")
+
+                for kw in node.keywords:
+                    if kw.arg == "verify" and isinstance(kw.value, ast.Constant) and kw.value.value is False:
+                        add_finding("WARN", node.lineno, "Disables TLS verification (verify=False).")
+
+                if any(
+                    cname.startswith(prefix)
+                    for prefix in ("requests.", "urllib.request.", "http.client.", "httpx.", "socket.", "websocket.")
+                ):
+                    add_finding("AUDIT", node.lineno, f"External network call '{cname}(...)': verify user consent and off-UI-thread execution.")
+
+        for node in _iter_child_scopes(stmts):
+            if isinstance(node, ast.AsyncFunctionDef):
+                add_finding(
+                    "WARN",
+                    node.lineno,
+                    f"Uses 'async def {node.name}': exteraGram hooks and callbacks run synchronously without a managed asyncio loop.",
+                )
+            hdr_stmts = _scope_header_stmts(node)
+            if hdr_stmts:
+                _walk_scope(hdr_stmts, j_syms, au_r, tg_r, current_class=current_class)
+            if isinstance(node, ast.Lambda):
+                _walk_scope([ast.Expr(value=node.body)], j_syms, au_r, tg_r, current_class=current_class)
+            else:
+                cls_name = node.name if isinstance(node, ast.ClassDef) else current_class
+                _walk_scope(node.body, j_syms, au_r, tg_r, current_class=cls_name)
+
+    # 3. Walk scopes for Java/Chaquopy traps, async def, 13.5.0 checks & security audit signals
+    _walk_scope(tree.body, module_java_symbols, module_au_r, module_tg_r)
+
+    # 2d. Blocking requests calls directly inside hooks (after scope walk collects local aliases)
     for hook_label, fn in hook_functions:
         for direct_node in _iter_direct_nodes(fn.body):
             if isinstance(direct_node, ast.Call):
@@ -671,85 +945,6 @@ def validate_source(
                         direct_node.lineno,
                         f"Blocking network call '{cname}(...)' directly inside hook '{hook_label}'; offload via client_utils.run_on_queue(..., PLUGINS_QUEUE).",
                     )
-
-    # 3. Walk full AST for Java/Chaquopy traps, async def, & security/responsibility audit signals
-    android_utils_r_only = android_utils_r_aliases - tg_r_aliases
-
-    for node in ast.walk(tree):
-        if isinstance(node, ast.AsyncFunctionDef):
-            add_finding(
-                "WARN",
-                node.lineno,
-                f"Uses 'async def {node.name}': exteraGram hooks and callbacks run synchronously without a managed asyncio loop.",
-            )
-
-        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
-            if node.value.id in android_utils_r_only and node.attr in ANDROID_R_NAMESPACES:
-                add_finding(
-                    "WARN",
-                    node.lineno,
-                    f"Accesses '{node.value.id}.{node.attr}' on android_utils.R (a Java Runnable wrapper); use org.telegram.messenger.R for Android resources.",
-                )
-
-        if isinstance(node, ast.Constant) and isinstance(node.value, str):
-            for url in URL_PATTERN.findall(node.value):
-                host_match = re.match(r"^https?://([^/:?#]+)", url, re.I)
-                host = host_match.group(1).lower() if host_match else ""
-                if host in XML_NAMESPACE_HOSTS:
-                    continue
-                add_finding("AUDIT", node.lineno, f"Contains hardcoded URL: {url[:100]}")
-
-        if isinstance(node, ast.Call):
-            cname = get_call_name(node)
-
-            # Primitive wrapper passed to Java Method.invoke varargs
-            if isinstance(node.func, ast.Attribute) and node.func.attr == "invoke":
-                for arg in node.args:
-                    if isinstance(arg, ast.Call):
-                        arg_cname = get_call_name(arg)
-                        leaf = arg_cname.rsplit(".", 1)[-1]
-                        if leaf in PRIMITIVE_WRAPPERS:
-                            add_finding(
-                                "WARN",
-                                node.lineno,
-                                f"Passes primitive wrapper '{arg_cname}(...)' to invoke(...): Java Method.invoke expects boxed objects (use java.lang.Integer or Python int).",
-                            )
-
-            # >0x7FFFFFFF integer literal passed to Java-looking calls (e.g. ARGB hex colors)
-            if _is_java_like_call(node, cname, java_symbols):
-                arg_exprs = list(node.args) + [kw.value for kw in node.keywords]
-                for arg_expr in arg_exprs:
-                    large_val = _extract_large_int_literal(arg_expr)
-                    if large_val is not None:
-                        add_finding(
-                            "WARN",
-                            getattr(arg_expr, "lineno", node.lineno),
-                            f"Integer literal {hex(large_val)} ({large_val}) exceeds signed 32-bit Java int max (0x7FFFFFFF) in '{cname}(...)'; convert to signed 32-bit int (val - 0x100000000) or wrap in java.lang.Long if a long is expected.",
-                        )
-
-            # Dynamic code execution / DEX loading / shell execution audit
-            leaf = cname.rsplit(".", 1)[-1]
-            if cname in {"eval", "exec", "compile", "__import__"}:
-                add_finding("AUDIT", node.lineno, f"Dynamic execution call '{cname}(...)': inspect carefully.")
-            if leaf in DEX_CLASS_LOADERS:
-                add_finding("AUDIT", node.lineno, f"Dynamic DEX class loader '{cname}(...)': inspect opaque bytecode carefully.")
-            if cname.startswith(("subprocess.", "os.system", "os.popen")) or leaf == "ProcessBuilder":
-                add_finding("AUDIT", node.lineno, f"Shell/process execution call '{cname}(...)': inspect carefully.")
-            if isinstance(node.func, ast.Attribute) and node.func.attr == "exec" and isinstance(node.func.value, ast.Call):
-                if get_call_name(node.func.value).endswith("getRuntime"):
-                    add_finding("AUDIT", node.lineno, "Shell/process execution call 'Runtime.getRuntime().exec(...)': inspect carefully.")
-
-            # TLS verification disabled
-            for kw in node.keywords:
-                if kw.arg == "verify" and isinstance(kw.value, ast.Constant) and kw.value.value is False:
-                    add_finding("WARN", node.lineno, "Disables TLS verification (verify=False).")
-
-            # Network calls audit (exclude urllib.parse)
-            if any(
-                cname.startswith(prefix)
-                for prefix in ("requests.", "urllib.request.", "http.client.", "httpx.", "socket.", "websocket.")
-            ):
-                add_finding("AUDIT", node.lineno, f"External network call '{cname}(...)': verify user consent and off-UI-thread execution.")
 
     # 4. Regex scan over raw source for tokens, webhooks, and session strings
     for lineno, line_text in enumerate(source.splitlines(), start=1):
@@ -877,6 +1072,17 @@ def _validate_elyx_metainfo(
     if not isinstance(plugin_name, str) or not plugin_name.strip():
         findings.append(Finding("ERROR", 0, "Metainfo must contain non-empty 'name'.", file=metainfo_file))
 
+    icon_val = normalized.get("icon")
+    if icon_val is not None and not _is_valid_plugin_icon(icon_val):
+        findings.append(
+            Finding(
+                "WARN",
+                0,
+                f"Metainfo 'icon' value {icon_val!r} does not match PluginIcon.kt (sticker 'pack/index' with 1-9 digits, or custom emoji ID > 0 with 1-19 digits).",
+                file=metainfo_file,
+            )
+        )
+
     reqs = normalized.get("requirements")
     if reqs:
         req_specs = (
@@ -950,6 +1156,9 @@ def validate_elyx_dir(root: Path) -> Tuple[List[Finding], Dict[str, object]]:
     findings: List[Finding] = []
     if not root.is_dir():
         return [Finding("ERROR", 0, f"Not a directory: {root}")], {}
+
+    if yaml is None and any((root / f).is_file() for f in ("refmap.yaml", "refmap.yml", "metainfo.yaml", "metainfo.yml")):
+        return [Finding("ERROR", 0, "PyYAML is required to validate YAML-based Elyx manifests; install python-yaml or pyyaml.")], {}
 
     # 1. Load refmap if present
     refmap: Dict[str, Any] = {}
@@ -1099,6 +1308,13 @@ def validate_elyx_archive(archive_path: Path) -> Tuple[List[Finding], Dict[str, 
 
         def read_text(name: str) -> str:
             return zf.read(name).decode("utf-8")
+
+        if yaml is None and any(
+            name in entries and not entries[name].is_dir()
+            for name in ("refmap.yaml", "refmap.yml", "metainfo.yaml", "metainfo.yml")
+        ):
+            findings.append(Finding("ERROR", 0, "PyYAML is required to validate YAML-based Elyx manifests; install python-yaml or pyyaml."))
+            return _dedupe_and_sort(findings), {}
 
         # 1. Load refmap
         refmap: Dict[str, Any] = {}
@@ -1254,12 +1470,20 @@ def _format_metadata_summary(metadata: Dict[str, object]) -> str:
 
 
 def main(argv: List[str]) -> int:
-    if len(argv) < 2:
-        print("Usage: python3 validate_plugin.py <path/to/plugin.plugin|plugin.elyx|elyx_dir> [...]", file=sys.stderr)
-        return 1
+    parser = argparse.ArgumentParser(
+        prog="validate_plugin.py",
+        description="Static validator and responsibility auditor for exteraGram .plugin and .elyx plugins.",
+    )
+    parser.add_argument(
+        "targets",
+        nargs="+",
+        metavar="TARGET",
+        help="Path to a .plugin/.py file, .elyx/.eaf archive, or unpacked Elyx directory",
+    )
+    args = parser.parse_args(argv[1:])
 
     has_errors = False
-    for raw_path in argv[1:]:
+    for raw_path in args.targets:
         path = Path(raw_path)
         findings, metadata = validate_target(path)
 
